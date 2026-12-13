@@ -153,7 +153,11 @@ void DisplayManager_::showBrightnessOverlay() {
     }
 
     setTextColor(color);
-    const String value = brightnessOverlayShowsAuto ? "AUTO" : String(brightnessOverlayPercent) + "%";
+    // Level 0 is the true minimum (brightness 1/255), not off, so label it MIN.
+    const String value = brightnessOverlayShowsAuto ? "AUTO"
+                         : brightnessOverlayPercent == 0
+                             ? "MIN"
+                             : String(brightnessOverlayPercent) + "%";
     printText(10, 6, value.c_str(), TEXT_ALIGNMENT::LEFT, 0);
     update();
 }
@@ -386,8 +390,8 @@ void DisplayManager_::rightButton() { bgDisplayManager.showNextFace(); }
 void DisplayManager_::leftButtonLong() {
     if (SettingsManager.settings.brightness_mode == BRIGHTNES_MODE::MANUAL) {
         int newBrightness = SettingsManager.settings.brightness_level - 1;
-        if (newBrightness < 1) {
-            newBrightness = 1;
+        if (newBrightness < 0) {
+            newBrightness = 0;
         }
         SettingsManager.settings.brightness_level = newBrightness;
         DisplayManager.applySettings();
@@ -407,6 +411,7 @@ void DisplayManager_::rightButtonLong() {
     }
 }
 
+// Cycle through MIN (level 0, brightness 1/255), 10%..100%, then both auto modes.
 void DisplayManager_::selectButton() {
     BRIGHTNES_MODE nextMode = SettingsManager.settings.brightness_mode;
     int nextLevel = SettingsManager.settings.brightness_level;
@@ -425,14 +430,14 @@ void DisplayManager_::selectButton() {
             break;
         case BRIGHTNES_MODE::AUTO_DIMMED:
             nextMode = BRIGHTNES_MODE::MANUAL;
-            nextLevel = 1;
+            nextLevel = 0;
             break;
     }
 
     // Button tweaks apply in memory only and never overwrite the brightness
     // configured in the web UI; a long press restores the configured values.
     SettingsManager.settings.brightness_mode = nextMode;
-    SettingsManager.settings.brightness_level = constrain(nextLevel, 1, 10);
+    SettingsManager.settings.brightness_level = constrain(nextLevel, 0, 10);
     applySettings();
 
     brightnessOverlayShowsAuto = nextMode != BRIGHTNES_MODE::MANUAL;
