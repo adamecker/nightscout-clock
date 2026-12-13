@@ -46,6 +46,14 @@ const char* brightnessModeName(BRIGHTNES_MODE mode) {
 }
 
 // An alert's repeat interval, or the default of 5 minutes for one the settings page does not offer.
+int readAlarmVolume(JsonVariantConst configured) {
+    int volume = configured | DEFAULT_ALARM_VOLUME;
+    if (volume != ALARM_VOLUME_LOW && volume != ALARM_VOLUME_MEDIUM && volume != ALARM_VOLUME_HIGH) {
+        return DEFAULT_ALARM_VOLUME;
+    }
+    return volume;
+}
+
 int readAlarmRepeatInterval(JsonVariantConst configured) {
     const int seconds = configured | 300;
     if (!isValidAlarmRepeatInterval(seconds)) {
@@ -277,6 +285,9 @@ bool SettingsManager_::loadSettingsFromFile() {
     settings.alarm_high_repeat_seconds =
         readAlarmRepeatInterval((*doc)["alarm_high_repeat_interval_seconds"]);
     settings.alarm_high_alert_windows = readAlertWindows((*doc)["alarm_high_alert_windows"]);
+    settings.alarm_high_volume = readAlarmVolume((*doc)["alarm_high_volume"]);
+    settings.alarm_low_volume = readAlarmVolume((*doc)["alarm_low_volume"]);
+    settings.alarm_urgent_low_volume = readAlarmVolume((*doc)["alarm_urgent_low_volume"]);
     settings.alarm_high_melody = (*doc)["alarm_high_melody"].as<String>();
     settings.alarm_low_melody = (*doc)["alarm_low_melody"].as<String>();
     settings.alarm_urgent_low_melody = (*doc)["alarm_urgent_low_melody"].as<String>();
@@ -487,6 +498,9 @@ bool SettingsManager_::saveSettingsToFile() {
     (*doc)["alarm_high_snooze_interval"] = settings.alarm_high_snooze_minutes;
     (*doc)["alarm_high_repeat_interval_seconds"] = settings.alarm_high_repeat_seconds;
     writeAlertWindows(*doc, "alarm_high_alert_windows", settings.alarm_high_alert_windows);
+    (*doc)["alarm_high_volume"] = settings.alarm_high_volume;
+    (*doc)["alarm_low_volume"] = settings.alarm_low_volume;
+    (*doc)["alarm_urgent_low_volume"] = settings.alarm_urgent_low_volume;
     (*doc)["alarm_high_melody"] = settings.alarm_high_melody;
     (*doc)["alarm_low_melody"] = settings.alarm_low_melody;
     (*doc)["alarm_urgent_low_melody"] = settings.alarm_urgent_low_melody;

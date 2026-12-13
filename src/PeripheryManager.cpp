@@ -260,8 +260,9 @@ const char* PeripheryManager_::readUptime() {
     return uptime;
 }
 
-const void PeripheryManager_::playRTTTLString(String rtttl) {
+const void PeripheryManager_::playRTTTLString(String rtttl, int volume) {
     static char melodyName[64];
     Melody melody = MelodyFactory.loadRtttlString(rtttl.c_str());
+    player.setVolume(static_cast<byte>(volume));
     player.playAsync(melody);
 }

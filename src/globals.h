@@ -8,6 +8,12 @@
 
 #define VERSION "1.5.1"
 
+// Alarm volumes: piezo duty-cycle values the settings page offers per alert.
+#define ALARM_VOLUME_LOW 60
+#define ALARM_VOLUME_MEDIUM 125
+#define ALARM_VOLUME_HIGH 250
+#define DEFAULT_ALARM_VOLUME ALARM_VOLUME_HIGH
+
 #ifdef DEBUG
 #define DEBUG_PRINTLN(x)                                                                              \
     {                                                                                                 \

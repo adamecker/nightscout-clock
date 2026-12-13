@@ -41,6 +41,7 @@ void BGAlarmManager_::setup() {
             SettingsManager.settings.alarm_urgent_low_snooze_minutes, intensive);
         alarmData.alertWindows = SettingsManager.settings.alarm_urgent_low_alert_windows;
         alarmData.alarmSound = SettingsManager.settings.alarm_urgent_low_melody;
+        alarmData.alarmVolume = SettingsManager.settings.alarm_urgent_low_volume;
         enabledAlarms.push_back(alarmData);
     }
     if (SettingsManager.settings.alarm_low_enabled) {
@@ -52,6 +53,7 @@ void BGAlarmManager_::setup() {
             SettingsManager.settings.alarm_low_snooze_minutes, intensive);
         alarmData.alertWindows = SettingsManager.settings.alarm_low_alert_windows;
         alarmData.alarmSound = SettingsManager.settings.alarm_low_melody;
+        alarmData.alarmVolume = SettingsManager.settings.alarm_low_volume;
         enabledAlarms.push_back(alarmData);
     }
     if (SettingsManager.settings.alarm_high_enabled) {
@@ -64,6 +66,7 @@ void BGAlarmManager_::setup() {
             SettingsManager.settings.alarm_high_snooze_minutes, intensive);
         alarmData.alertWindows = SettingsManager.settings.alarm_high_alert_windows;
         alarmData.alarmSound = SettingsManager.settings.alarm_high_melody;
+        alarmData.alarmVolume = SettingsManager.settings.alarm_high_volume;
         enabledAlarms.push_back(alarmData);
     }
     if (SettingsManager.settings.alarm_no_data_enabled) {
@@ -174,7 +177,9 @@ void BGAlarmManager_::tick() {
     const BGAlarmTiming& timing = noData ? noDataTiming : enabledAlarms[alarm].timing;
     if (schedule.update(
             alarm, timing, ServerManager.getUtcEpoch(), !bgDisplayManager.suppressesNewAlarms())) {
-        PeripheryManager.playRTTTLString(noData ? noDataSound : enabledAlarms[alarm].alarmSound);
+        PeripheryManager.playRTTTLString(
+            noData ? noDataSound : enabledAlarms[alarm].alarmSound,
+            noData ? DEFAULT_ALARM_VOLUME : enabledAlarms[alarm].alarmVolume);
         DEBUG_PRINTLN(noData ? "Playing no-data alarm sound" : "Playing alarm sound");
     }
 }

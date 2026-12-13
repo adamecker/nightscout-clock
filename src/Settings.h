@@ -8,6 +8,7 @@
 #include "SettingsAlarm.h"
 #include "SettingsSchedule.h"
 #include "enums.h"
+#include "globals.h"
 
 // Big text face: the value takes early_stale_color once a reading is early_stale_minutes old, and age
 // dots under the trend arrow count the minutes since the reading.
@@ -111,6 +112,9 @@ public:
     String alarm_high_melody;
     String alarm_low_melody;
     String alarm_urgent_low_melody;
+    int alarm_high_volume = DEFAULT_ALARM_VOLUME;
+    int alarm_low_volume = DEFAULT_ALARM_VOLUME;
+    int alarm_urgent_low_volume = DEFAULT_ALARM_VOLUME;
     // Sounds when the newest reading is older than alarm_no_data_minutes, and no glucose alert applies.
     bool alarm_no_data_enabled = false;
     int alarm_no_data_minutes = 20;

@@ -1108,7 +1108,7 @@ function alarmCard(a) {
         const tryIt = el("button.btn.sm", { type: "button", dataset: { alwaysOn: "1" }, onclick: async () => {
             if (!isValidRtttl(melody.value)) return toast("Please enter a valid RTTTL melody before testing.", "warn")
             try {
-                const r = await api.tryAlarm(melody.value.trim())
+                const r = await api.tryAlarm(melody.value.trim(), a.minutes ? undefined : form.get(key("volume")))
                 const ok = r.ok && r.data && r.data.status === "ok"
                 toast(ok ? "You should hear the alert playing." : "Could not play the alert.", ok ? "ok" : "bad")
             } catch (e) { toast(e.message, "bad") }
@@ -1122,6 +1122,7 @@ function alarmCard(a) {
                 field(key("snooze_interval"), "Snooze for", selectInput(key("snooze_interval"), a.snoozes, { numeric: true }),
                     "At least the repeat time, so snoozing never brings the alert back sooner.")),
             field(key("melody"), "Alert sound", el("div.stack", el("div.row", preset, tryIt), melody), "Choose a sound or enter a custom RTTTL melody."),
+            ...(a.minutes ? [] : [field(key("volume"), "Alert volume", selectInput(key("volume"), ALARM_VOLUMES, { numeric: true }))]),
             alertWindows(a))
     })
     fs.append(body)

@@ -14,6 +14,7 @@ struct AlarmData {
     BGAlarmTiming timing;
     std::vector<AlertWindow> alertWindows;
     String alarmSound;
+    int alarmVolume = 250;
 };
 
 class BGAlarmManager_ {

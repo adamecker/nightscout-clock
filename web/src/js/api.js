@@ -294,7 +294,7 @@ const api = (() => {
      * @param {string} rtttl - Melody to play on the clock.
      * @returns {Promise<ApiReply<ActionStatus>>}
      */
-    const tryAlarm = rtttl => request("POST", "/api/alarm", { body: { rtttl } })
+    const tryAlarm = (rtttl, volume) => request("POST", "/api/alarm", { body: { rtttl, volume } })
     /**
      * Show a clock face immediately, like the side buttons. Temporary: it does
      * not change the default face, schedule, or cycling.

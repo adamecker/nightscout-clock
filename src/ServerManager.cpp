@@ -620,7 +620,12 @@ void ServerManager_::setupWebServer(IPAddress ip) {
                 return;
             }
 
-            PeripheryManager.playRTTTLString(melody);
+            int volume = data["volume"] | DEFAULT_ALARM_VOLUME;
+            if (volume != ALARM_VOLUME_LOW && volume != ALARM_VOLUME_MEDIUM &&
+                volume != ALARM_VOLUME_HIGH) {
+                volume = DEFAULT_ALARM_VOLUME;
+            }
+            PeripheryManager.playRTTTLString(melody, volume);
             request->send(200, "application/json", "{\"status\": \"ok\"}");
         }));
 
