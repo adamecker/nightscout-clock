@@ -1201,7 +1201,7 @@ function alertWindows(a) {
  * @returns {HTMLElement}
  */
 function systemTab() {
-    return el("div.panel-stack", wifiCard(), extraWifiCard(), hostnameCard(), lowBatteryCard(), loginCard(), backupCard(), versionCard(), logsCard())
+    return el("div.panel-stack", wifiCard(), extraWifiCard(), hostnameCard(), lowBatteryCard(), heartbeatCard(), loginCard(), backupCard(), versionCard(), logsCard())
 }
 
 /**
@@ -1383,6 +1383,37 @@ function lowBatteryCard() {
  * Build web password protection controls and show the password field only when protection is enabled.
  * @returns {HTMLElement}
  */
+/**
+ * Build the status heartbeat card: an optional URL the clock POSTs a small
+ * JSON status to on a schedule, with a manual test ping.
+ * @returns {HTMLElement}
+ */
+function heartbeatCard() {
+    const pingStatus = el("p.muted")
+    const ping = el("button.btn.sm", { type: "button", onclick: async () => {
+        const url = String(form.get("healthcheck_url") || "").trim()
+        if (!url) {
+            pingStatus.textContent = "Enter a heartbeat URL first."
+            return
+        }
+        pingStatus.textContent = "Sending test ping…"
+        try {
+            const r = await api.heartbeatTest(url)
+            pingStatus.textContent = r.ok
+                ? "Test ping sent — check your healthchecks.io dashboard or ntfy topic."
+                : "Could not send the test ping."
+        } catch (e) { pingStatus.textContent = e.message }
+    } }, "Send test ping")
+    return card("Status heartbeat", null, el("div.stack",
+        el("p.muted", "The clock can POST a small JSON status (version, uptime, battery, latest reading and its age) to a URL on a schedule, so it can be watched from anywhere. Works with healthchecks.io, ntfy.sh, or any webhook receiver. Leave empty to disable."),
+        field("healthcheck_url", "Status heartbeat URL (optional)", textInput("healthcheck_url", { placeholder: "https://hc-ping.com/…", maxlength: 200, trim: true })),
+        reactive(["healthcheck_url"], () => String(form.get("healthcheck_url") || "").trim()
+            ? el("div.grid", field("healthcheck_interval_hours", "Heartbeat interval (hours)", numberInput("healthcheck_interval_hours")))
+            : el("span", { hidden: true })),
+        el("div.row", ping),
+        pingStatus), { id: "card_heartbeat" })
+}
+
 function loginCard() {
     return card("Web interface authentication", null, el("div.stack",
         toggleRow("web_auth_enable", "Require a password to change settings", "Settings stay locked until someone unlocks them with this password; a login lasts 10 minutes."),

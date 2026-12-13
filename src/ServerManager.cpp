@@ -3,7 +3,9 @@
 #include <AsyncJson.h>
 #include <AsyncTCP.h>
 #include <ESPAsyncWebServer.h>
+#include <HTTPClient.h>
 #include <WiFi.h>
+#include <WiFiClientSecure.h>
 #include <esp32/rom/crc.h>
 #include <esp_system.h>
 #include <esp_wifi.h>
@@ -629,6 +631,32 @@ void ServerManager_::setupWebServer(IPAddress ip) {
             request->send(200, "application/json", "{\"status\": \"ok\"}");
         }));
 
+    // Manual heartbeat test ping: POST an optional {"url"} to ping that URL,
+    // otherwise the saved heartbeat URL. The ping runs in the background.
+    ws->addHandler(new AsyncCallbackJsonWebHandler(
+        "/api/heartbeat/test", [this](AsyncWebServerRequest* request, JsonVariant& json) {
+            if (!enforceAuthentication(request)) {
+                return;
+            }
+            String url;
+            if (json.is<JsonObject>() && json.as<JsonObject>()["url"].is<String>()) {
+                url = json.as<JsonObject>()["url"].as<String>();
+            }
+            url.trim();
+            if (url.length() == 0) {
+                url = SettingsManager.settings.healthcheck_url;
+            }
+            url.trim();
+            if (url.length() == 0) {
+                request->send(
+                    400, "application/json",
+                    "{\"status\": \"error\", \"error\": \"no heartbeat URL configured\"}");
+                return;
+            }
+            sendHeartbeatNow(url);
+            request->send(200, "application/json", "{\"status\": \"ok\"}");
+        }));
+
     ws->on("/api/reset", HTTP_POST, [this](AsyncWebServerRequest* request) {
         if (!enforceAuthentication(request)) {
             return;
@@ -973,6 +1001,7 @@ void ServerManager_::tick() {
     } else {
         initTimeIfNeeded();
         keepWifiConnected();
+        tickHeartbeat();
     }
 }
 
@@ -1042,4 +1071,110 @@ void ServerManager_::roamIfWeak() {
         return;
     }
     roamScanning = WiFi.scanNetworks(true) == WIFI_SCAN_RUNNING;
+}
+
+namespace {
+// Map BG_SOURCE to a short human-readable name for the heartbeat payload.
+const char* bgSourceName(BG_SOURCE source) {
+    switch (source) {
+        case BG_SOURCE::NIGHTSCOUT: return "nightscout";
+        case BG_SOURCE::DEXCOM: return "dexcom";
+        case BG_SOURCE::API: return "api";
+        case BG_SOURCE::LIBRELINKUP: return "librelinkup";
+        case BG_SOURCE::MEDTRUM: return "medtrum";
+        case BG_SOURCE::NO_SOURCE:
+        default: return "none";
+    }
+}
+}  // namespace
+
+/**
+ * Status heartbeat: POST a small JSON blob to the configured URL on a
+ * schedule so the clock can be watched from anywhere. Works with
+ * healthchecks.io (dead-man's-switch alerting), ntfy.sh (phone push), or
+ * any webhook receiver.
+ */
+void ServerManager_::tickHeartbeat() {
+    String url = SettingsManager.settings.healthcheck_url;
+    url.trim();
+    if (url.length() == 0 || WiFi.status() != WL_CONNECTED) {
+        return;
+    }
+    unsigned long now = millis();
+    if (healthcheckLastMs == 0) {
+        healthcheckLastMs = now;
+    }
+    int intervalH = SettingsManager.settings.healthcheck_interval_hours;
+    if (intervalH < 1) {
+        intervalH = 1;
+    } else if (intervalH > 168) {
+        intervalH = 168;
+    }
+    bool bootDue = !healthcheckBootSent && now > 120000;
+    bool intervalDue = now - healthcheckLastMs >= (unsigned long)intervalH * 3600000UL;
+    if (!bootDue && !intervalDue) {
+        return;
+    }
+    if (bootDue) {
+        healthcheckBootSent = true;
+    }
+    healthcheckLastMs = now;
+    sendHeartbeatNow(SettingsManager.settings.healthcheck_url);
+}
+
+void ServerManager_::sendHeartbeatNow(const String& url) {
+    // The task takes ownership of the heap-allocated URL and deletes it.
+    xTaskCreate(heartbeatTask, "heartbeat", 8192, new String(url), 1, NULL);
+}
+
+void ServerManager_::heartbeatTask(void* param) {
+    String* urlPtr = static_cast<String*>(param);
+    String url = urlPtr ? *urlPtr : String();
+    delete urlPtr;
+    url.trim();
+    if (url.length() == 0) {
+        vTaskDelete(NULL);
+        return;
+    }
+    JsonDocument doc;
+    doc["version"] = VERSION;
+    doc["uptime_s"] = (int)(millis() / 1000);
+    doc["rssi_dbm"] = WiFi.RSSI();
+    doc["ip"] = WiFi.localIP().toString();
+    doc["face"] = SettingsManager.settings.default_clockface;
+    doc["display_on"] = !MATRIX_OFF;
+    doc["heap_free"] = (int)ESP.getFreeHeap();
+    // Battery (BATTERY_PERCENT/BATTERY_RAW are refreshed by PeripheryManager).
+    doc["battery_pct"] = BATTERY_PERCENT;
+    doc["battery_raw"] = BATTERY_RAW;
+    // BG data freshness: the most useful remote diagnostic on a BG clock.
+    doc["bg_source"] = bgSourceName(bgSourceManager.getCurrentSourceType());
+    doc["bg_status"] = bgSourceManager.getSourceStatus();
+    const GlucoseReading* lastReading = bgDisplayManager.getLastDisplayedGlucoseReading();
+    if (lastReading != NULL && lastReading->epoch > 0) {
+        long long age = (long long)ServerManager.getUtcEpoch() - (long long)lastReading->epoch;
+        doc["bg_sgv"] = lastReading->sgv;
+        doc["bg_age_s"] = (int)(age > 0 ? age : 0);
+    } else {
+        doc["bg_age_s"] = -1;
+    }
+    String body;
+    serializeJson(doc, body);
+    bool useTls = url.startsWith("https://");
+    WiFiClient* client = useTls ? new WiFiClientSecure() : new WiFiClient();
+    if (useTls) {
+        static_cast<WiFiClientSecure*>(client)->setInsecure();
+    }
+    HTTPClient http;
+    http.setTimeout(15000);
+    if (http.begin(*client, url)) {
+        http.addHeader("Content-Type", "application/json");
+        int code = http.POST(body);
+        DEBUG_PRINTF("Heartbeat -> %s: HTTP %d\n", url.c_str(), code);
+        http.end();
+    } else {
+        DEBUG_PRINTF("Heartbeat -> %s: begin failed\n", url.c_str());
+    }
+    delete client;
+    vTaskDelete(NULL);
 }

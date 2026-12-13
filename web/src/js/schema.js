@@ -560,6 +560,9 @@ function validateConfig(c, ctx) {
     need("tz", RX.timezone.test(text(c.tz_libc)) && (!ctx.tzNames || ctx.tzNames.has(c.tz)), "Please select your time zone.")
     need("time_format", inOptions(c.time_format, TIME_FORMATS), "Please select the time format (AM/PM or 24h).")
     need("clock_name", text(c.clock_name).length <= 32, "The clock name can be at most 32 characters.")
+    const hcUrl = text(c.healthcheck_url).trim()
+    need("healthcheck_url", !hcUrl || /^https?:\/\/\S{4,}/.test(hcUrl), "Heartbeat URL must start with http:// or https://, or be left empty.")
+    if (hcUrl) need("healthcheck_interval_hours", Number.isInteger(c.healthcheck_interval_hours) && c.healthcheck_interval_hours >= 1 && c.healthcheck_interval_hours <= 168, "Heartbeat interval must be 1 to 168 hours.")
 
     // Alarms
     for (const a of ALARMS) {
@@ -624,7 +627,7 @@ function normalizeLoaded(c) {
         if (typeof out[k] === "string" && /^-?\d+$/.test(out[k].trim())) out[k] = parseInt(out[k], 10)
     }
     ;[...LIMIT_KEYS, "brightness_level", "face_cycle_interval_seconds", "custom_nodatatimer",
-        ...ALARMS.flatMap(a => [alarmValueKey(a), `alarm_${a.t}_snooze_interval`, `alarm_${a.t}_repeat_interval_seconds`, `alarm_${a.t}_volume`])].forEach(num)
+        ...ALARMS.flatMap(a => [alarmValueKey(a), `alarm_${a.t}_snooze_interval`, `alarm_${a.t}_repeat_interval_seconds`, `alarm_${a.t}_volume`]), "healthcheck_interval_hours"].forEach(num)
     if (!inOptions(out.face_cycle_interval_seconds, CYCLE_INTERVALS)) out.face_cycle_interval_seconds = 60
     // The firmware reads an interval it does not offer as 5 minutes.
     for (const a of ALARMS) {
@@ -649,7 +652,7 @@ function normalizeLoaded(c) {
  * @returns {SettingsTab}
  */
 function tabOfKey(key) {
-    if (/^(ssid|password|additional_|custom_hostname|custom_mac|web_auth|low_battery_)/.test(key)) return "system"
+    if (/^(ssid|password|additional_|custom_hostname|custom_mac|web_auth|low_battery_|healthcheck|ota_auto_update)/.test(key)) return "system"
     if (/^alarm_/.test(key)) return "alarms"
     if (/^(data_source|ns_|api_secret|nightscout|dexcom|librelinkup|medtrum|carelink|units|low_|high_|bg_color)/.test(key)) return "glucose"
     return "display"

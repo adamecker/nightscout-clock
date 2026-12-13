@@ -123,6 +123,10 @@ public:
     int alarm_no_data_repeat_seconds = 600;
     std::vector<AlertWindow> alarm_no_data_alert_windows;
     String alarm_no_data_melody;
+    // Optional heartbeat: the clock POSTs a small JSON status on a schedule.
+    // Works with healthchecks.io, ntfy.sh, or any webhook receiver.
+    String healthcheck_url;
+    int healthcheck_interval_hours = 1;
     bool additional_wifi_enable;
     String additional_wifi_type;
     String additional_wifi_ssid;

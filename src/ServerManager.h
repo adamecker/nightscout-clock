@@ -43,6 +43,12 @@ private:
     void handleBrightnessPrevPost(AsyncWebServerRequest* request);
     void handleBrightnessGet(AsyncWebServerRequest* request);
     void handleBrightnessPost(AsyncWebServerRequest* request, JsonVariant& json);
+    // Status heartbeat: POST a small JSON status to the configured URL on a schedule.
+    void tickHeartbeat();
+    void sendHeartbeatNow(const String& url);
+    static void heartbeatTask(void* param);
+    unsigned long healthcheckLastMs = 0;
+    bool healthcheckBootSent = false;
 
 public:
     static ServerManager_& getInstance();

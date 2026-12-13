@@ -303,6 +303,12 @@ const api = (() => {
      */
     const switchFace = face => request("POST", "/api/face", { body: { face } })
     /**
+     * Send one status heartbeat ping now, to the given URL or the saved one.
+     * @param {string} url - Heartbeat URL as typed, possibly empty.
+     * @returns {Promise<ApiReply<ActionStatus>>}
+     */
+    const heartbeatTest = url => request("POST", "/api/heartbeat/test", { body: { url } })
+    /**
      * Fetch LibreLinkUp patient choices from the clock's active connection.
      * @returns {Promise<ApiReply<PatientEntry[]>>}
      */
@@ -527,7 +533,7 @@ const api = (() => {
 
     return {
         on: events.on, startStatus, saveSettings, updateFirmware, goBackFirmware,
-        authStatus, login, logout, loadConfig, version, status, previousFirmware, downloadLogs, timezones, tryAlarm, switchFace, patients, scanWifi,
+        authStatus, login, logout, loadConfig, version, status, previousFirmware, downloadLogs, timezones, tryAlarm, switchFace, heartbeatTest, patients, scanWifi,
         carelinkStatus, carelinkSignIn, carelinkCode, carelinkSignOut,
     }
 })()
