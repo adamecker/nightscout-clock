@@ -66,6 +66,9 @@ protected:
     // A request was due while the clock was off the network.
     bool wasOffline = false;
     bool firstConnectionSuccess = false;
+    // The fork's fetch retry ladder: Nightscout reports each fetch's outcome here.
+    bool lastFetchSucceeded = true;
+    int consecutiveFetchFailures = 0;
     GlucoseReadings glucoseReadings;
     DeviceValues deviceValues;
     // Requests the readings newer than the newest in `readings` and adds them.

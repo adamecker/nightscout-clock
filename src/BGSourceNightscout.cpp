@@ -130,6 +130,7 @@ std::list<GlucoseReading> BGSourceNightscout::retrieveReadings(
 
     auto responseCode = initiateCall(url, ssl, apiKey);
     requestFailed = responseCode != HTTP_CODE_OK;
+    lastFetchSucceeded = !requestFailed;
     String responseContent = client->getString();
 #ifdef DEBUG_BG_SOURCE
     DEBUG_PRINTLN("Response: " + responseContent);
