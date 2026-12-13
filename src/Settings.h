@@ -125,6 +125,9 @@ public:
     String alarm_no_data_melody;
     // Optional heartbeat: the clock POSTs a small JSON status on a schedule.
     // Works with healthchecks.io, ntfy.sh, or any webhook receiver.
+    // Automatic self-updates: daily check of the fork release manifest, applied without interaction.
+    bool ota_auto_update = false;
+    int ota_auto_update_hour = 3;
     String healthcheck_url;
     int healthcheck_interval_hours = 1;
     bool additional_wifi_enable;

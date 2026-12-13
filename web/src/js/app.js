@@ -336,9 +336,9 @@ async function loadTimezones() {
     form.setCtx("tzNames", ui.timezoneNames)
 }
 
-// The builds nsclock.app publishes. Each manifest names its version and, relative to itself, its files.
-const RELEASE_MANIFEST = "https://nsclock.app/manifest.json"
-const DEBUG_MANIFEST = "https://nsclock.app/debug/manifest-debug.json"
+// The builds the fork release site publishes. Each manifest names its version and, relative to itself, its files.
+const RELEASE_MANIFEST = "https://adamecker.github.io/nightscout-clock/manifest.json"
+const DEBUG_MANIFEST = "https://adamecker.github.io/nightscout-clock/debug/manifest-debug.json"
 // Where the firmware goes in flash, which identifies it among a manifest's files.
 const FIRMWARE_OFFSET = 0x10000
 
@@ -365,7 +365,7 @@ async function readManifest(url) {
 }
 
 /**
- * Read the clock's version and kind, the builds nsclock.app publishes, and the firmware the clock can
+ * Read the clock's version and kind, the builds the fork release site publishes, and the firmware the clock can
  * go back to, then show what the firmware card offers.
  * @returns {Promise<void>}
  */

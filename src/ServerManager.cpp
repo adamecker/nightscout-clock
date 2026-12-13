@@ -4,6 +4,8 @@
 #include <AsyncTCP.h>
 #include <ESPAsyncWebServer.h>
 #include <HTTPClient.h>
+#include <Update.h>
+#include <mbedtls/sha256.h>
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
 #include <esp32/rom/crc.h>
@@ -657,6 +659,19 @@ void ServerManager_::setupWebServer(IPAddress ip) {
             request->send(200, "application/json", "{\"status\": \"ok\"}");
         }));
 
+    // Pull-based self-update: the clock checks the fork release manifest and
+    // downloads the firmware itself. Status is separate from the settings-page
+    // upload installer's /api/update/status.
+    ws->on("/api/update/check", HTTP_POST, [this](AsyncWebServerRequest* request) {
+        handleUpdateCheck(request);
+    });
+    ws->on("/api/update/apply", HTTP_POST, [this](AsyncWebServerRequest* request) {
+        handleUpdateApply(request);
+    });
+    ws->on("/api/update/pull-status", HTTP_GET, [this](AsyncWebServerRequest* request) {
+        handleUpdatePullStatus(request);
+    });
+
     ws->on("/api/reset", HTTP_POST, [this](AsyncWebServerRequest* request) {
         if (!enforceAuthentication(request)) {
             return;
@@ -1001,6 +1016,7 @@ void ServerManager_::tick() {
     } else {
         initTimeIfNeeded();
         keepWifiConnected();
+        tickAutoUpdate();
         tickHeartbeat();
     }
 }
@@ -1177,4 +1193,364 @@ void ServerManager_::heartbeatTask(void* param) {
     }
     delete client;
     vTaskDelete(NULL);
+}
+
+// --- Self-update (pull) ----------------------------------------------------
+// The clock fetches a small manifest from the fork release site, compares
+// versions, and downloads the firmware itself. This works anywhere the clock
+// has outbound internet (e.g. a school network), with no inbound connection
+// needed, and complements the settings-page upload installer: the manifest
+// carries a SHA-256 hash so a tampered or truncated download is rejected
+// before the image is marked valid, and the image must carry the same
+// NSCLOCK-OTA-1 marker the upload installer requires. Settings live in the
+// NVS config partition, so a firmware-only update keeps them.
+
+static const char* UPDATE_SITE_URL = "https://adamecker.github.io/nightscout-clock";
+static const char* UPDATE_MANIFEST_URL = "https://adamecker.github.io/nightscout-clock/update.json";
+
+// Human-readable text for the negative error codes HTTPClient::GET returns.
+static const char* updateHttpErrorText(int code) {
+    switch (code) {
+        case HTTPC_ERROR_CONNECTION_REFUSED: return "connection refused";
+        case HTTPC_ERROR_SEND_HEADER_FAILED: return "send header failed";
+        case HTTPC_ERROR_SEND_PAYLOAD_FAILED: return "send payload failed";
+        case HTTPC_ERROR_NOT_CONNECTED: return "not connected";
+        case HTTPC_ERROR_CONNECTION_LOST: return "connection lost";
+        case HTTPC_ERROR_NO_STREAM: return "no stream";
+        case HTTPC_ERROR_NO_HTTP_SERVER: return "no HTTP server";
+        case HTTPC_ERROR_TOO_LESS_RAM: return "too little RAM";
+        case HTTPC_ERROR_ENCODING: return "encoding error";
+        case HTTPC_ERROR_STREAM_WRITE: return "stream write failed";
+        case HTTPC_ERROR_READ_TIMEOUT: return "read timeout";
+        default: return "unknown error";
+    }
+}
+
+bool ServerManager_::fetchUpdateManifest(String& body, String& error) {
+    // The ESP32's network stack drops HTTPS fetches transiently (DNS hiccups,
+    // TLS handshakes under heap pressure). Retry a few times before giving up.
+    for (int attempt = 1; attempt <= 3; attempt++) {
+        WiFiClientSecure client;
+        client.setInsecure();
+        HTTPClient http;
+        http.setTimeout(10000);
+        http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
+        if (!http.begin(client, UPDATE_MANIFEST_URL)) {
+            error = "cannot start request";
+            return false;
+        }
+        int code = http.GET();
+        if (code == HTTP_CODE_OK) {
+            body = http.getString();
+            http.end();
+            return true;
+        }
+        if (code < 0) {
+            error = String("manifest request failed: ") + updateHttpErrorText(code) + " (" +
+                    String(code) + ")";
+        } else {
+            error = "manifest request failed with HTTP " + String(code);
+        }
+        http.end();
+        if (code > 0 && code < 500) {
+            return false;  // a 4xx won't fix itself by retrying
+        }
+        DEBUG_PRINTF("Update manifest attempt %d/3 failed: %s\n", attempt, error.c_str());
+        delay(500);
+    }
+    return false;
+}
+
+void ServerManager_::handleUpdateCheck(AsyncWebServerRequest* request) {
+    if (!enforceAuthentication(request)) {
+        return;
+    }
+    String manifest, error;
+    if (!fetchUpdateManifest(manifest, error)) {
+        request->send(502, "application/json",
+                      "{\"status\": \"error\", \"error\": \"" + error + "\"}");
+        return;
+    }
+    JsonDocument doc;
+    if (deserializeJson(doc, manifest) || !doc["version"].is<const char*>()) {
+        request->send(502, "application/json",
+                      "{\"status\": \"error\", \"error\": \"invalid manifest\"}");
+        return;
+    }
+    String latest = doc["version"].as<const char*>();
+    bool updateAvailable = latest.length() > 0 && latest != VERSION;
+    String body = "{\"status\": \"ok\", \"current\": \"" VERSION "\", \"latest\": \"";
+    body += latest;
+    body += "\", \"updateAvailable\": ";
+    body += updateAvailable ? "true" : "false";
+    body += "}";
+    request->send(200, "application/json", body);
+}
+
+void ServerManager_::handleUpdateApply(AsyncWebServerRequest* request) {
+    if (!enforceAuthentication(request)) {
+        return;
+    }
+    if (otaPullState == OtaPullState::DOWNLOADING || otaPullState == OtaPullState::VERIFYING) {
+        request->send(409, "application/json",
+                      "{\"status\": \"error\", \"error\": \"an update is already in progress\"}");
+        return;
+    }
+    String manifest, error;
+    if (!fetchUpdateManifest(manifest, error)) {
+        request->send(502, "application/json",
+                      "{\"status\": \"error\", \"error\": \"" + error + "\"}");
+        return;
+    }
+    JsonDocument doc;
+    if (deserializeJson(doc, manifest) || !doc["firmware"]["url"].is<const char*>() ||
+        !doc["firmware"]["sha256"].is<const char*>()) {
+        request->send(502, "application/json",
+                      "{\"status\": \"error\", \"error\": \"invalid manifest\"}");
+        return;
+    }
+    String url = String(UPDATE_SITE_URL) + "/" + doc["firmware"]["url"].as<const char*>();
+    String sha256 = doc["firmware"]["sha256"].as<const char*>();
+    String startError;
+    if (!startOtaPull(url, sha256, startError)) {
+        request->send(409, "application/json",
+                      "{\"status\": \"error\", \"error\": \"" + startError + "\"}");
+        return;
+    }
+    request->send(202, "application/json", "{\"status\": \"started\"}");
+}
+
+/**
+ * Begin a pull update if none is running. The download task validates the
+ * image and flashes it; on success it reboots.
+ */
+bool ServerManager_::startOtaPull(const String& url, const String& sha256, String& error) {
+    if (otaPullState == OtaPullState::DOWNLOADING || otaPullState == OtaPullState::VERIFYING) {
+        error = "an update is already in progress";
+        return false;
+    }
+    if (!FirmwareUpdateManager.beginExternalInstall()) {
+        error = "an update is already in progress";
+        return false;
+    }
+    otaPullUrl = url;
+    otaPullSha256 = sha256;
+    otaPullState = OtaPullState::DOWNLOADING;
+    otaPullProgress = 0;
+    otaPullError = "";
+    xTaskCreate(otaPullTask, "ota_pull", 8192, this, 1, NULL);
+    return true;
+}
+
+void ServerManager_::handleUpdatePullStatus(AsyncWebServerRequest* request) {
+    if (!enforceAuthentication(request)) {
+        return;
+    }
+    const char* state = "idle";
+    switch (otaPullState) {
+        case OtaPullState::DOWNLOADING: state = "downloading"; break;
+        case OtaPullState::VERIFYING: state = "verifying"; break;
+        case OtaPullState::DONE: state = "done"; break;
+        case OtaPullState::ERROR: state = "error"; break;
+        case OtaPullState::IDLE: break;
+    }
+    String body = "{\"status\": \"ok\", \"state\": \"";
+    body += state;
+    body += "\", \"progress\": ";
+    body += otaPullProgress;
+    body += ", \"error\": \"";
+    body += otaPullError;
+    body += "\"}";
+    request->send(200, "application/json", body);
+}
+
+static void sha256Hex(const uint8_t* hash, char* out) {
+    static const char* digits = "0123456789abcdef";
+    for (int i = 0; i < 32; i++) {
+        out[i * 2] = digits[hash[i] >> 4];
+        out[i * 2 + 1] = digits[hash[i] & 0xF];
+    }
+    out[64] = '\0';
+}
+
+void ServerManager_::otaPullTask(void* param) {
+    auto* self = static_cast<ServerManager_*>(param);
+    String error;
+    size_t totalWritten = 0;
+
+    WiFiClientSecure client;
+    client.setInsecure();
+    HTTPClient http;
+    http.setTimeout(30000);
+    if (!http.begin(client, self->otaPullUrl)) {
+        error = "cannot start download";
+    } else {
+        int code = http.GET();
+        if (code != HTTP_CODE_OK) {
+            error = "download failed: " + String(code);
+            http.end();
+        } else {
+            int total = http.getSize();
+            if (!Update.begin(total > 0 ? (size_t)total : UPDATE_SIZE_UNKNOWN, U_FLASH)) {
+                error = Update.errorString();
+            }
+            if (error.isEmpty()) {
+                mbedtls_sha256_context sha;
+                mbedtls_sha256_init(&sha);
+                mbedtls_sha256_starts(&sha, 0);
+                WiFiClient* stream = http.getStreamPtr();
+                uint8_t buf[1024];
+                bool firstChunk = true;
+                // The marker the upload installer requires, searched across chunk boundaries.
+                static const char marker[] = "NSCLOCK-OTA-1:";
+                size_t markerMatched = 0;
+                bool markerFound = false;
+                unsigned long lastReadMs = millis();
+                while (error.isEmpty() && (total <= 0 || totalWritten < (size_t)total)) {
+                    size_t avail = stream->available();
+                    if (avail > 0) {
+                        size_t n = stream->readBytes(buf, avail > sizeof(buf) ? sizeof(buf) : avail);
+                        if (n == 0) {
+                            break;
+                        }
+                        if (firstChunk && buf[0] != 0xE9) {
+                            error = "not a firmware image";
+                            break;
+                        }
+                        firstChunk = false;
+                        if (!markerFound) {
+                            for (size_t i = 0; i < n && !markerFound; i++) {
+                                if (buf[i] == (uint8_t)marker[markerMatched]) {
+                                    if (++markerMatched == sizeof(marker) - 1) {
+                                        markerFound = true;
+                                    }
+                                } else {
+                                    markerMatched = buf[i] == (uint8_t)marker[0] ? 1 : 0;
+                                }
+                            }
+                        }
+                        mbedtls_sha256_update(&sha, buf, n);
+                        if (Update.write(buf, n) != n) {
+                            error = Update.errorString();
+                            break;
+                        }
+                        totalWritten += n;
+                        lastReadMs = millis();
+                        if (total > 0) {
+                            self->otaPullProgress = (int)(totalWritten * 100 / (size_t)total);
+                        }
+                    } else if (!stream->connected()) {
+                        break;
+                    } else {
+                        if (millis() - lastReadMs > 60000) {
+                            error = "download stalled";
+                            break;
+                        }
+                        vTaskDelay(pdMS_TO_TICKS(20));
+                    }
+                }
+                uint8_t hash[32];
+                mbedtls_sha256_finish(&sha, hash);
+                mbedtls_sha256_free(&sha);
+                if (error.isEmpty()) {
+                    if (total > 0 && totalWritten != (size_t)total) {
+                        error = "truncated download";
+                    } else if (!markerFound) {
+                        error = "not NSClock firmware";
+                    } else {
+                        char hex[65];
+                        sha256Hex(hash, hex);
+                        self->otaPullState = OtaPullState::VERIFYING;
+                        if (self->otaPullSha256.equalsIgnoreCase(hex)) {
+                            if (Update.end(true)) {
+                                DEBUG_PRINTF("OTA pull complete: %u bytes\n", totalWritten);
+                            } else {
+                                error = Update.errorString();
+                            }
+                        } else {
+                            error = "checksum mismatch";
+                        }
+                    }
+                }
+                if (!error.isEmpty()) {
+                    Update.abort();
+                }
+            }
+            http.end();
+        }
+    }
+
+    if (error.isEmpty()) {
+        self->otaPullProgress = 100;
+        self->otaPullState = OtaPullState::DONE;
+        // Let the status poll observe "done" before rebooting.
+        vTaskDelay(pdMS_TO_TICKS(1500));
+        ESP.restart();
+    } else {
+        self->otaPullError = error;
+        self->otaPullState = OtaPullState::ERROR;
+        DEBUG_PRINTF("OTA pull failed: %s\n", error.c_str());
+        FirmwareUpdateManager.endExternalInstall();
+    }
+    vTaskDelete(NULL);
+}
+
+/**
+ * Automatic self-update: once shortly after boot (catches anything missed
+ * while offline) and then once a day at the configured local hour, the clock
+ * checks the fork release manifest and applies new firmware itself.
+ */
+void ServerManager_::tickAutoUpdate() {
+    if (!SettingsManager.settings.ota_auto_update || WiFi.status() != WL_CONNECTED) {
+        return;
+    }
+    if (otaAutoBootMs == 0) {
+        otaAutoBootMs = millis();
+    }
+    bool due = false;
+    bool bootCheck = false;
+    if (!otaAutoBootCheckDone) {
+        bootCheck = true;
+        due = millis() - otaAutoBootMs > 180000;
+    } else if (time(nullptr) > 1700000000) {
+        tm t = getTimezonedTime();
+        int hour = SettingsManager.settings.ota_auto_update_hour;
+        if (hour < 0) {
+            hour = 0;
+        } else if (hour > 23) {
+            hour = 23;
+        }
+        due = t.tm_hour == hour && otaAutoLastCheckYday != t.tm_yday;
+        if (due) {
+            otaAutoLastCheckYday = t.tm_yday;
+        }
+    }
+    if (!due) {
+        return;
+    }
+    if (bootCheck) {
+        otaAutoBootCheckDone = true;
+    }
+    String manifest, error;
+    if (!fetchUpdateManifest(manifest, error)) {
+        DEBUG_PRINTF("Auto-update check failed: %s\n", error.c_str());
+        return;
+    }
+    JsonDocument doc;
+    if (deserializeJson(doc, manifest) || !doc["version"].is<const char*>()) {
+        DEBUG_PRINTLN("Auto-update check failed: bad manifest");
+        return;
+    }
+    String latest = doc["version"].as<const char*>();
+    if (latest.length() == 0 || latest == VERSION || !doc["firmware"]["url"] ||
+        !doc["firmware"]["sha256"]) {
+        return;  // up to date, or nothing installable published
+    }
+    String url = String(UPDATE_SITE_URL) + "/" + doc["firmware"]["url"].as<const char*>();
+    String sha256 = doc["firmware"]["sha256"].as<const char*>();
+    if (startOtaPull(url, sha256, error)) {
+        DEBUG_PRINTF("Auto-update started: %s\n", latest.c_str());
+    } else {
+        DEBUG_PRINTF("Auto-update not started: %s\n", error.c_str());
+    }
 }

@@ -308,6 +308,12 @@ const api = (() => {
      * @returns {Promise<ApiReply<ActionStatus>>}
      */
     const heartbeatTest = url => request("POST", "/api/heartbeat/test", { body: { url } })
+    /** Ask the clock to check the fork release manifest for new firmware. */
+    const updateCheck = () => request("POST", "/api/update/check", { body: {} })
+    /** Ask the clock to download and install the manifest firmware itself. */
+    const updateApply = () => request("POST", "/api/update/apply", { body: {} })
+    /** Poll the clock-pull download state. */
+    const updatePullStatus = () => request("GET", "/api/update/pull-status")
     /**
      * Fetch LibreLinkUp patient choices from the clock's active connection.
      * @returns {Promise<ApiReply<PatientEntry[]>>}
@@ -533,7 +539,7 @@ const api = (() => {
 
     return {
         on: events.on, startStatus, saveSettings, updateFirmware, goBackFirmware,
-        authStatus, login, logout, loadConfig, version, status, previousFirmware, downloadLogs, timezones, tryAlarm, switchFace, heartbeatTest, patients, scanWifi,
+        authStatus, login, logout, loadConfig, version, status, previousFirmware, downloadLogs, timezones, tryAlarm, switchFace, heartbeatTest, updateCheck, updateApply, updatePullStatus, patients, scanWifi,
         carelinkStatus, carelinkSignIn, carelinkCode, carelinkSignOut,
     }
 })()

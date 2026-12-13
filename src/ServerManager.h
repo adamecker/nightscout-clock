@@ -44,7 +44,24 @@ private:
     void handleBrightnessGet(AsyncWebServerRequest* request);
     void handleBrightnessPost(AsyncWebServerRequest* request, JsonVariant& json);
     // Status heartbeat: POST a small JSON status to the configured URL on a schedule.
+    void tickAutoUpdate();
     void tickHeartbeat();
+    // Pull-based self-update from the fork release manifest.
+    enum class OtaPullState : uint8_t { IDLE, DOWNLOADING, VERIFYING, DONE, ERROR };
+    OtaPullState otaPullState = OtaPullState::IDLE;
+    int otaPullProgress = 0;
+    String otaPullError;
+    String otaPullUrl;
+    String otaPullSha256;
+    bool otaAutoBootCheckDone = false;
+    unsigned long otaAutoBootMs = 0;
+    int otaAutoLastCheckYday = -1;
+    bool fetchUpdateManifest(String& body, String& error);
+    bool startOtaPull(const String& url, const String& sha256, String& error);
+    static void otaPullTask(void* param);
+    void handleUpdateCheck(AsyncWebServerRequest* request);
+    void handleUpdateApply(AsyncWebServerRequest* request);
+    void handleUpdatePullStatus(AsyncWebServerRequest* request);
     void sendHeartbeatNow(const String& url);
     static void heartbeatTask(void* param);
     unsigned long healthcheckLastMs = 0;

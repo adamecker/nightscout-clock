@@ -23,7 +23,12 @@ public:
     void tick();
     // True from the start request until the restart. The main loop then runs only the server and
     // this, so the display shows the update and nothing else uses the network.
-    bool isActive() const { return state != State::IDLE; }
+    bool isActive() const { return state != State::IDLE || externalActive; }
+    // The fork's pull-based self-update installs through its own task; it claims the
+    // installer here so an upload or go-back cannot run at the same time, and the main
+    // loop pauses the same way. Returns false when an update is already running.
+    bool beginExternalInstall();
+    void endExternalInstall();
     // For code that never returns to the main loop, such as the fatal-error screen: once an update
     // has started, runs it here, and does not return, because it ends with a restart.
     void takeOverIfStarted();
@@ -52,6 +57,7 @@ private:
     static const char* stateName(State state);
 
     std::atomic<State> state{State::IDLE};
+    std::atomic<bool> externalActive{false};
     unsigned long readySinceMs = 0;
     std::atomic<unsigned long> lastDataMs{0};
     // The upload being installed. Only compared, never used after its request ends.

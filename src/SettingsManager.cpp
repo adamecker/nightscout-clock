@@ -301,6 +301,8 @@ bool SettingsManager_::loadSettingsFromFile() {
     settings.alarm_intensive_mode = (*doc)["alarm_intensive_mode"].as<bool>();
 
     // Additional WiFi
+    settings.ota_auto_update = (*doc)["ota_auto_update"] | false;
+    settings.ota_auto_update_hour = (*doc)["ota_auto_update_hour"] | 3;
     settings.healthcheck_url = (*doc)["healthcheck_url"].as<String>();
     settings.healthcheck_interval_hours = (*doc)["healthcheck_interval_hours"] | 1;
     settings.additional_wifi_enable = (*doc)["additional_wifi_enable"].as<bool>();
@@ -515,6 +517,8 @@ bool SettingsManager_::saveSettingsToFile() {
     (*doc)["alarm_intensive_mode"] = settings.alarm_intensive_mode;
 
     // Additional WiFi
+    (*doc)["ota_auto_update"] = settings.ota_auto_update;
+    (*doc)["ota_auto_update_hour"] = settings.ota_auto_update_hour;
     (*doc)["healthcheck_url"] = settings.healthcheck_url;
     (*doc)["healthcheck_interval_hours"] = settings.healthcheck_interval_hours;
     (*doc)["additional_wifi_enable"] = settings.additional_wifi_enable;

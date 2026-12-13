@@ -1201,7 +1201,7 @@ function alertWindows(a) {
  * @returns {HTMLElement}
  */
 function systemTab() {
-    return el("div.panel-stack", wifiCard(), extraWifiCard(), hostnameCard(), lowBatteryCard(), heartbeatCard(), loginCard(), backupCard(), versionCard(), logsCard())
+    return el("div.panel-stack", wifiCard(), extraWifiCard(), hostnameCard(), lowBatteryCard(), heartbeatCard(), loginCard(), backupCard(), versionCard(), autoUpdateCard(), logsCard())
 }
 
 /**
@@ -1473,7 +1473,7 @@ async function loadSettingsFile(input) {
 }
 
 /**
- * Build the firmware card: the clock's version, what nsclock.app offers, and installing from a file or
+ * Build the firmware card: the clock's version, what the fork release site offers, and installing from a file or
  * going back. app.js fills ui.versions; renderFirmware() redraws the card's body.
  * @returns {HTMLElement}
  */
@@ -1481,7 +1481,7 @@ function versionCard() {
     return card("Firmware", null, el("div.stack", { id: "fw_body" }, ...firmwareNodes()), { id: "card_version" })
 }
 
-const CHANGES_URL = "https://github.com/ktomy/nightscout-clock/tree/main?tab=readme-ov-file#changes"
+const CHANGES_URL = "https://github.com/adamecker/nightscout-clock/tree/main?tab=readme-ov-file#changes"
 // The largest firmware a slot holds (partitions.csv).
 const FIRMWARE_SLOT_BYTES = 0x1F0000
 
@@ -1529,7 +1529,7 @@ function firmwareNodes() {
     } else if (o.type === "latest") {
         nodes.push(el("p.help", "You are using the latest version."))
     } else if (o.type === "ahead") {
-        nodes.push(el("p.help", `You are using version ${v.current}. nsclock.app has ${o.version}.`))
+        nodes.push(el("p.help", `You are using version ${v.current}. the fork release site has ${o.version}.`))
     } else {
         nodes.push(el("p.help", !v.current || v.debug == null ? "Could not read the clock's version." : "Could not check for updates."))
     }
@@ -1610,26 +1610,26 @@ function firmwarePhaseText(phase, value, label) {
 }
 
 /**
- * Download a build from nsclock.app, then install it.
+ * Download a build from the fork release site, then install it.
  * @param {string} kind - "release" or "debug".
  * @returns {Promise<void>}
  */
 async function installPublished(kind) {
     const v = ui.versions
-    setFirmwareBusy(`Downloading ${v.published[kind]} (${kind}) from nsclock.app…`)
+    setFirmwareBusy(`Downloading ${v.published[kind]} (${kind}) from the fork release site…`)
     const ctrl = new AbortController()
     const timer = setTimeout(() => ctrl.abort(), 120000)
     let bytes
     try {
         const res = await fetch(v.urls[kind], { cache: "no-store", signal: ctrl.signal })
-        if (!res.ok) throw new Error(`nsclock.app answered ${res.status}.`)
+        if (!res.ok) throw new Error(`The fork release site answered ${res.status}.`)
         bytes = new Uint8Array(await res.arrayBuffer())
     } catch (e) {
         return firmwareDone({ ok: false, error: `Could not download the firmware. ${e.name === "AbortError" ? "The download took too long." : e.message} Nothing was changed.` })
     } finally {
         clearTimeout(timer)
     }
-    await installFirmware(bytes, `the ${kind} build from nsclock.app`)
+    await installFirmware(bytes, `the ${kind} build from the fork release site`)
 }
 
 /**
@@ -1684,6 +1684,53 @@ async function goBackFirmware() {
  * Download the clock's in-memory debug log for troubleshooting.
  * @returns {HTMLElement}
  */
+/**
+ * Build the automatic updates card: the clock checks the fork release
+ * manifest itself and installs new firmware without interaction, for clocks
+ * on networks the settings page cannot reach inbound.
+ * @returns {HTMLElement}
+ */
+function autoUpdateCard() {
+    const status = el("p.muted")
+    const check = el("button.btn.sm", { type: "button", onclick: async () => {
+        status.textContent = "Checking…"
+        try {
+            const r = await api.updateCheck()
+            if (!r.ok) status.textContent = "Could not check for updates."
+            else if (r.data.updateAvailable) status.textContent = `Version ${r.data.latest} is available (current ${r.data.current}).`
+            else status.textContent = `Up to date (${r.data.current}).`
+        } catch (e) { status.textContent = e.message }
+    } }, "Check now")
+    const install = el("button.btn.sm", { type: "button", onclick: async () => {
+        status.textContent = "Starting download…"
+        try {
+            const r = await api.updateApply()
+            if (!r.ok) {
+                status.textContent = "Could not start the update."
+                return
+            }
+            const poll = async () => {
+                const s = await api.updatePullStatus()
+                if (!s.ok) return
+                if (s.data.state === "downloading") status.textContent = `Downloading… ${s.data.progress}%`
+                else if (s.data.state === "verifying") status.textContent = "Verifying…"
+                else if (s.data.state === "done") status.textContent = "Installed — the clock is restarting."
+                else if (s.data.state === "error") status.textContent = `Update failed: ${s.data.error}`
+                if (s.data.state === "downloading" || s.data.state === "verifying") setTimeout(poll, 1000)
+            }
+            poll()
+        } catch (e) { status.textContent = e.message }
+    } }, "Download and install")
+    return card("Automatic updates", null, el("div.stack",
+        toggleRow("ota_auto_update", "Install updates automatically",
+            "The clock checks the fork release site shortly after starting and once a day at the hour below, and installs new firmware itself. Settings are kept."),
+        reactive(["ota_auto_update"], () => form.get("ota_auto_update")
+            ? el("div.grid", field("ota_auto_update_hour", "Daily check hour (0–23)", numberInput("ota_auto_update_hour")))
+            : el("span", { hidden: true })),
+        el("div.row", check, install),
+        status), { id: "card_auto_update" })
+}
+
 function logsCard() {
     return card("Debug logs", "Download the clock's recent debug log for troubleshooting. The log can contain your data source passwords, API secrets, session tokens and glucose readings, so review it before sharing.", el("div.stack",
         el("div.row",

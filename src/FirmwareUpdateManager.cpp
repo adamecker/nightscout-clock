@@ -157,7 +157,8 @@ void FirmwareUpdateManager_::addRoutes(AsyncWebServer* ws) {
             }
             // Not after going back either: the upload would overwrite the slot the restart boots.
             State expected = State::IDLE;
-            if (goingBack || !state.compare_exchange_strong(expected, State::STOPPING)) {
+            if (goingBack || externalActive ||
+                !state.compare_exchange_strong(expected, State::STOPPING)) {
                 request->send(
                     409, "application/json",
                     String("{\"status\": \"error\", \"state\": \"") + stateName(expected) + "\"}");
@@ -214,7 +215,7 @@ void FirmwareUpdateManager_::addRoutes(AsyncWebServer* ws) {
             if (!ServerManager.enforceAuthentication(request)) {
                 return;
             }
-            if (state != State::IDLE || !previousAvailable || goingBack) {
+            if (state != State::IDLE || externalActive || !previousAvailable || goingBack) {
                 request->send(
                     409, "application/json",
                     "{\"status\": \"error\", \"error\": \"no previous version\"}");
@@ -443,3 +444,18 @@ void FirmwareUpdateManager_::tick() {
             return;
     }
 }
+
+bool FirmwareUpdateManager_::beginExternalInstall() {
+    if (goingBack || state != State::IDLE) {
+        return false;
+    }
+    bool expected = false;
+    if (!externalActive.compare_exchange_strong(expected, true)) {
+        return false;
+    }
+    // Same reasoning as the upload start: a firmware that receives an update works.
+    confirmRunningFirmware();
+    return true;
+}
+
+void FirmwareUpdateManager_::endExternalInstall() { externalActive = false; }

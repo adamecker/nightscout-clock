@@ -563,6 +563,7 @@ function validateConfig(c, ctx) {
     const hcUrl = text(c.healthcheck_url).trim()
     need("healthcheck_url", !hcUrl || /^https?:\/\/\S{4,}/.test(hcUrl), "Heartbeat URL must start with http:// or https://, or be left empty.")
     if (hcUrl) need("healthcheck_interval_hours", Number.isInteger(c.healthcheck_interval_hours) && c.healthcheck_interval_hours >= 1 && c.healthcheck_interval_hours <= 168, "Heartbeat interval must be 1 to 168 hours.")
+    if (c.ota_auto_update) need("ota_auto_update_hour", Number.isInteger(c.ota_auto_update_hour) && c.ota_auto_update_hour >= 0 && c.ota_auto_update_hour <= 23, "Automatic update hour must be 0 to 23.")
 
     // Alarms
     for (const a of ALARMS) {
@@ -627,7 +628,7 @@ function normalizeLoaded(c) {
         if (typeof out[k] === "string" && /^-?\d+$/.test(out[k].trim())) out[k] = parseInt(out[k], 10)
     }
     ;[...LIMIT_KEYS, "brightness_level", "face_cycle_interval_seconds", "custom_nodatatimer",
-        ...ALARMS.flatMap(a => [alarmValueKey(a), `alarm_${a.t}_snooze_interval`, `alarm_${a.t}_repeat_interval_seconds`, `alarm_${a.t}_volume`]), "healthcheck_interval_hours"].forEach(num)
+        ...ALARMS.flatMap(a => [alarmValueKey(a), `alarm_${a.t}_snooze_interval`, `alarm_${a.t}_repeat_interval_seconds`, `alarm_${a.t}_volume`]), "healthcheck_interval_hours", "ota_auto_update_hour"].forEach(num)
     if (!inOptions(out.face_cycle_interval_seconds, CYCLE_INTERVALS)) out.face_cycle_interval_seconds = 60
     // The firmware reads an interval it does not offer as 5 minutes.
     for (const a of ALARMS) {
@@ -643,6 +644,7 @@ function normalizeLoaded(c) {
     // it in the file only keeps a setting that never takes effect: repair it here, the way default_face is.
     out.face_schedule = out.face_schedule.filter(row => KEY_ITEMS.face_schedule(row))
     out.surprise_mode = !!out.surprise_mode
+    out.ota_auto_update = !!out.ota_auto_update
     return out
 }
 
