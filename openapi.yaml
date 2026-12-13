@@ -501,6 +501,70 @@ paths:
         '503':
           $ref: '#/components/responses/DisplayControlUnavailable'
 
+  /api/update/check:
+    post:
+      tags: [Firmware update]
+      summary: Check the fork release site for a newer firmware
+      description: |
+        Fork addition: the clock itself fetches the fork site's `update.json`
+        manifest and compares its version with the running one.
+      responses:
+        '200':
+          description: Current and latest versions
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, current, latest, updateAvailable]
+                properties:
+                  status: { type: string, example: ok }
+                  current: { type: string, example: 1.10.0 }
+                  latest: { type: string, example: 1.10.1 }
+                  updateAvailable: { type: boolean }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '502':
+          description: The manifest could not be fetched or read
+  /api/update/apply:
+    post:
+      tags: [Firmware update]
+      summary: Download and install the fork site's firmware
+      description: |
+        Fork addition: the clock downloads the manifest's firmware itself,
+        verifies its SHA-256 and firmware marker, writes the inactive slot,
+        and restarts into it. Poll `/api/update/pull-status` for progress.
+      responses:
+        '202':
+          description: Download started
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ActionStatus' }
+              example: { status: started }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          description: An update is already in progress
+        '502':
+          description: The manifest could not be fetched or read
+  /api/update/pull-status:
+    get:
+      tags: [Firmware update]
+      summary: Get the state of a pull-based self-update
+      responses:
+        '200':
+          description: Pull update state
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, state, progress, error]
+                properties:
+                  status: { type: string, example: ok }
+                  state: { type: string, enum: [idle, downloading, verifying, done, error] }
+                  progress: { type: integer, minimum: 0, maximum: 100 }
+                  error: { type: string, description: Why the update failed; empty unless `error`. }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
   /api/update/start:
     post:
       tags: [Firmware update]
@@ -638,6 +702,33 @@ paths:
               schema: { $ref: '#/components/schemas/ErrorStatus' }
               example: { status: error, error: no previous version }
 
+  /api/heartbeat/test:
+    post:
+      tags: [System]
+      summary: Send one status heartbeat now
+      description: |
+        Fork addition. Posts the status heartbeat in the background to the given
+        `url`, or to the saved heartbeat URL when none is given. `ok` means the
+        ping was started, not that it arrived.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                url: { type: string, description: URL to ping instead of the saved one. }
+      responses:
+        '200':
+          description: Ping started
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ActionStatus' }
+              example: { status: ok }
+        '400':
+          description: No heartbeat URL configured or given
+        '401':
+          $ref: '#/components/responses/Unauthorized'
   /api/llu/patients:
     get:
       tags: [LibreLinkUp]
