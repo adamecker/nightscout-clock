@@ -140,8 +140,36 @@ function readFaceIds(c) {
  * @param {ClockConfig} c - Settings from the clock or a settings file.
  * @returns {ClockConfig} A migrated copy; the keys of earlier versions stay in it.
  */
+// The fork's pre-cleanup firmware numbered its faces in registration order and used a few
+// setting names of its own; a settings file from it migrates through these.
+const FORK_FACE_IDS = ["simple", "graph", "graph_and_bg", "big_text", "big_text_age", "value_and_diff",
+    "clock", "diagnostics", "battery_uptime", "big_text_rainbow", "smiley", "rainbow_sparkle",
+    "rainbow_clock", "unicorn", "title_scroll", "unicorn", "time_only", "nyan_cat", "critter_cat",
+    "critter_dog", "critter_frog", "critter_fox", "critter_bunny", "critter_narwhal", "critter_whale",
+    "critter_mario", "critter_luigi", "critter_peach", "critter_toad", "critter_pumpkin", "critter_ghost",
+    "critter_witch", "critter_turkey", "critter_butterfly", "simple_dark", "big_text_dark", "dragon",
+    "race_car"]
+
 function migrateSettings(c) {
     const out = clone(c), version = isInt(out.config_version) ? out.config_version : 0
+    // Fork settings (numbered faces, fork key names). Gated on fork-only keys so
+    // converted upstream settings, which keep their old keys, are left alone.
+    const forkSettings = isInt(out.default_clockface) || "unicorn_mode" in out
+    if (forkSettings && isInt(out.default_clockface) && FORK_FACE_IDS[out.default_clockface]) {
+        out.default_face = FORK_FACE_IDS[out.default_clockface]
+    }
+    if (forkSettings && Array.isArray(out.inactive_faces) && out.inactive_faces.every(isInt)) {
+        const inactive = out.inactive_faces.map(n => FORK_FACE_IDS[n]).filter(Boolean)
+        for (const f of FACES) setPath(out, `faces.${f.id}.active`, !inactive.includes(f.id))
+    }
+    if (forkSettings && "unicorn_mode" in out && !("surprise_mode" in out)) out.surprise_mode = out.unicorn_mode
+    if (forkSettings && isInt(out.alarm_repeat_interval_seconds)) {
+        for (const a of ALARMS) {
+            if (!(`alarm_${a.t}_repeat_interval_seconds` in out)) {
+                out[`alarm_${a.t}_repeat_interval_seconds`] = out.alarm_repeat_interval_seconds
+            }
+        }
+    }
     // Version 1 keeps each face's active flag and settings in `faces`, by face ID.
     if (version < 1) {
         if (Array.isArray(out.inactive_faces)) {
