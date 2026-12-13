@@ -1,6 +1,6 @@
 name: Deploy site
 
-# Publishes www/ to GitHub Pages (https://nsclock.app/) with the firmware and face simulator of a GitHub
+# Publishes www/ to GitHub Pages (the fork site) with the firmware and face simulator of a GitHub
 # release: after every release (from build_release.yml), and whenever the site changes on main.
 permissions:
   contents: read
@@ -79,6 +79,18 @@ jobs:
                   json.dump(data, f, indent=4)
           PY
           cp www/debug/manifest-debug.json www/debug/manifest.json
+          # The manifest the clock's pull-based self-update checks: version plus the
+          # release firmware's SHA-256. Firmware only; settings live in NVS.
+          python3 - <<'PY'
+          import hashlib, json
+          with open("www/artifacts/firmware.bin", "rb") as f:
+              sha = hashlib.sha256(f.read()).hexdigest()
+          with open("www/manifest.json") as f:
+              version = json.load(f)["version"]
+          with open("www/update.json", "w") as f:
+              json.dump({"version": version,
+                         "firmware": {"url": "artifacts/firmware.bin", "sha256": sha}}, f, indent=2)
+          PY
       - name: Upload artifact
         if: steps.release.outputs.ready == 'true'
         uses: actions/upload-pages-artifact@v5

@@ -6,7 +6,7 @@
 #include "LogBuffer.h"
 #include "enums.h"
 
-#define VERSION "1.5.1"
+#define VERSION "1.10.0"
 
 // Alarm volumes: piezo duty-cycle values the settings page offers per alert.
 #define ALARM_VOLUME_LOW 60

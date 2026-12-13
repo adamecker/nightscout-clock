@@ -10,7 +10,9 @@ This is an active and developing project, new versions land every few weeks
 
 _Nightscout Clock (or NSClock) is an open-source product aimed at helping caregivers of people with type 1 diabetes have peace of mind by being able to better monitor their loved ones' blood glucose values._
 
-**Website: [nsclock.app](https://nsclock.app/)**, where you can install the firmware from your browser and try every clock face in the simulator.
+**Website: [adamecker.github.io/nightscout-clock](https://adamecker.github.io/nightscout-clock/)**, where you can install the firmware from your browser and try every clock face in the simulator.
+
+This is Adam Ecker's fork of [ktomy/nightscout-clock](https://github.com/ktomy/nightscout-clock): upstream plus critter/smiley/diagnostics/nyan-cat faces, per-alert alarm volumes, a status heartbeat, and pull-based automatic self-updates from the fork's release site. It is kept as upstream plus concise feature commits so upstream merges stay easy.
 
 <img width="500" alt="Photo of the Nightscout Clock" src="https://github.com/user-attachments/assets/f8005f49-6e32-43f1-bd84-0bb4e4691d7f" />
 

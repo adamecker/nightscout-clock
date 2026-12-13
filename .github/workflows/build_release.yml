@@ -147,7 +147,7 @@ jobs:
           version=${TAG#v-}
           # The README's changelog for this version: the lines under its heading, up to the next heading.
           awk -v heading="### $version" '$0 == heading { on = 1; next } on && /^##/ { exit } on' README.md > notes.md
-          printf '\nUpdate from the Firmware card in the clock'"'"'s settings page, or install it from https://nsclock.app/ with Chrome or Edge on a computer.\n' >> notes.md
+          printf '\nUpdate from the Firmware card in the clock'"'"'s settings page, or install it from https://adamecker.github.io/nightscout-clock/ with Chrome or Edge on a computer.\n' >> notes.md
           if gh release view "$TAG" > /dev/null 2>&1; then
             gh release upload "$TAG" dist/*.zip --clobber
           else
